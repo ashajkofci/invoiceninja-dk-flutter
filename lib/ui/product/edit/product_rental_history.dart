@@ -61,6 +61,20 @@ class _ProductRentalHistoryState extends State<ProductRentalHistory> {
       formatNumber((value as num?)?.toDouble() ?? 0, context,
           currencyId: currencyId?.toString(), showCurrencyCode: true)!;
 
+  String _rentalPeriod(BuildContext context, Map<String, dynamic> rental) {
+    final start = rental['start_date'];
+    final end = rental['end_date'];
+    if (start == null && end == null) {
+      return reservationText(context, 'noRentalDates');
+    }
+
+    final period = '${start ?? '—'} → ${end ?? '—'}';
+    final days = rental['days'];
+    return days == null
+        ? period
+        : '$period · $days ${reservationText(context, 'totalDays')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<Map<String, dynamic>>(
@@ -197,7 +211,7 @@ class _ProductRentalHistoryState extends State<ProductRentalHistory> {
                       '${reservationText(context, 'invoice')} #${rental['invoice_number']} · ${rental['client_name']}',
                     ),
                     subtitle: Text(
-                      '${rental['start_date']} → ${rental['end_date']} · ${rental['days']} ${reservationText(context, 'totalDays')}\n'
+                      '${_rentalPeriod(context, rental)}\n'
                       '${reservationText(context, 'quantity')}: ${_number(context, rental['quantity'])} · '
                       '${reservationText(context, 'unitPrice')}: ${_money(context, rental['unit_price'], rental['currency_id'])} · '
                       '${reservationText(context, 'totalPrice')}: ${_money(context, rental['total_price'], rental['currency_id'])}',
