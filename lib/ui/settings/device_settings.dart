@@ -13,7 +13,7 @@ import 'package:invoiceninja_flutter/redux/company/company_selectors.dart';
 import 'package:invoiceninja_flutter/ui/app/forms/decorated_form_field.dart';
 import 'package:invoiceninja_flutter/utils/files.dart';
 import 'package:invoiceninja_flutter/utils/formatting.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:invoiceninja_flutter/utils/mdi_icons.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
 // Project imports:

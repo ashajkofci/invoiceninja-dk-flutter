@@ -25,6 +25,7 @@ import 'package:invoiceninja_flutter/data/repositories/persistence_repository.da
 import 'package:invoiceninja_flutter/main_app.dart';
 import 'package:invoiceninja_flutter/redux/app/app_actions.dart';
 import 'package:invoiceninja_flutter/redux/app/app_state.dart';
+import 'package:invoiceninja_flutter/redux/app/company_persister.dart';
 import 'package:invoiceninja_flutter/redux/auth/auth_actions.dart';
 import 'package:invoiceninja_flutter/redux/auth/auth_state.dart';
 import 'package:invoiceninja_flutter/redux/client/client_actions.dart';
@@ -128,19 +129,20 @@ List<Middleware<AppState>> createStorePersistenceMiddleware([
     ),
   ],
 ]) {
+  final companyPersister = CompanyPersister(companyRepositories);
+
   final loadState = _createLoadState(
     authRepository,
     uiRepository,
     staticRepository,
     companyRepositories,
+    companyPersister,
   );
 
   final accountLoaded = _createAccountLoaded();
   final dataRefreshed = _createDataRefreshed();
 
-  final persistData = _createPersistData(
-    companyRepositories,
-  );
+  final persistData = _createPersistData(companyPersister);
 
   final persistStatic = _createPersistStatic(staticRepository);
 
@@ -148,20 +150,24 @@ List<Middleware<AppState>> createStorePersistenceMiddleware([
     authRepository,
     uiRepository,
     staticRepository,
-    companyRepositories,
+    companyPersister,
   );
 
   final persistUI = _createPersistUI(uiRepository);
 
   final persistPrefs = _createPersistPrefs();
 
-  final clearDataState = _createClearData(companyRepositories);
+  final clearDataState = _createClearData(
+    companyRepositories,
+    companyPersister,
+  );
 
   final deleteState = _createDeleteState(
     authRepository,
     uiRepository,
     staticRepository,
     companyRepositories,
+    companyPersister,
   );
 
   final viewMainScreen = _createViewMainScreen();
@@ -186,6 +192,7 @@ Middleware<AppState> _createLoadState(
   PersistenceRepository uiRepository,
   PersistenceRepository staticRepository,
   List<PersistenceRepository> companyRepositories,
+  CompanyPersister companyPersister,
 ) {
   AuthState? authState;
   UIState? uiState;
@@ -208,6 +215,7 @@ Middleware<AppState> _createLoadState(
         UserCompanyState? companyState = UserCompanyState(state.reportErrors);
         try {
           companyState = await companyRepositories[i].loadCompanyState(i);
+          companyPersister.markWritten(i, companyState!);
         } catch (e) {
           // do nothing
         }
@@ -353,7 +361,7 @@ Middleware<AppState> _createUserLoggedIn(
   PersistenceRepository authRepository,
   PersistenceRepository uiRepository,
   PersistenceRepository staticRepository,
-  List<PersistenceRepository> companyRepositories,
+  CompanyPersister companyPersister,
 ) {
   return (Store<AppState> store, dynamic dynamicAction, NextDispatcher next) {
     final action = dynamicAction as UserLoginSuccess?;
@@ -367,15 +375,13 @@ Middleware<AppState> _createUserLoggedIn(
 
     if (state.prefState.persistData) {
       for (var i = 0; i < state.userCompanyStates.length; i++) {
-        companyRepositories[i].saveCompanyState(state.userCompanyStates[i]);
+        companyPersister.schedule(i, state.userCompanyStates[i]);
       }
     }
   };
 }
 
-Middleware<AppState> _createPersistData(
-  List<PersistenceRepository> companyRepositories,
-) {
+Middleware<AppState> _createPersistData(CompanyPersister companyPersister) {
   return (Store<AppState> store, dynamic dynamicAction, NextDispatcher next) {
     final action = dynamicAction as PersistData?;
 
@@ -386,7 +392,7 @@ Middleware<AppState> _createPersistData(
     final companyState = state.userCompanyStates[index];
 
     if (state.prefState.persistData) {
-      companyRepositories[index].saveCompanyState(companyState);
+      companyPersister.schedule(index, companyState);
     }
   };
 }
@@ -565,8 +571,10 @@ Middleware<AppState> _createDeleteState(
   PersistenceRepository uiRepository,
   PersistenceRepository staticRepository,
   List<PersistenceRepository> companyRepositories,
+  CompanyPersister companyPersister,
 ) {
   return (Store<AppState> store, dynamic action, NextDispatcher next) async {
+    companyPersister.reset();
     authRepository.delete();
     uiRepository.delete();
     staticRepository.delete();
@@ -605,8 +613,10 @@ Middleware<AppState> _createViewMainScreen() {
 
 Middleware<AppState> _createClearData(
   List<PersistenceRepository> companyRepositories,
+  CompanyPersister companyPersister,
 ) {
   return (Store<AppState> store, dynamic action, NextDispatcher next) async {
+    companyPersister.reset();
     companyRepositories.forEach((repo) => repo.delete());
 
     store.dispatch(PersistData());

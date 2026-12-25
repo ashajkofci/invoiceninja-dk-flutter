@@ -22,6 +22,16 @@ class WebUtils {
 
   static void reloadBrowser() {}
 
+  static Future<void> nextTask() => Future<void>.delayed(Duration.zero);
+
+  static bool get supportsGzip => false;
+
+  static Future<Uint8List> gzip(Stream<String> chunks) =>
+      throw UnsupportedError('gzip');
+
+  static Future<String> gunzip(Uint8List data) =>
+      throw UnsupportedError('gunzip');
+
   static void registerWebView(String? html) {}
 
   static void warnChanges(Store<AppState>? store) {}

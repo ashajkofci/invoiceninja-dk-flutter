@@ -8,7 +8,7 @@ import 'package:invoiceninja_flutter/ui/app/forms/learn_more.dart';
 import 'package:invoiceninja_flutter/utils/formatting.dart';
 
 // Package imports:
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:invoiceninja_flutter/utils/mdi_icons.dart';
 
 // Project imports:
 import 'package:invoiceninja_flutter/ui/app/buttons/elevated_button.dart';

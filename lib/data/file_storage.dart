@@ -11,6 +11,10 @@ import 'package:archive/archive.dart';
 import 'package:invoiceninja_flutter/utils/platforms.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// Project imports:
+import 'package:invoiceninja_flutter/utils/web_stub.dart'
+    if (dart.library.html) 'package:invoiceninja_flutter/utils/web.dart';
+
 //import 'package:idb_shim/idb.dart';
 //import 'package:idb_shim/idb_browser.dart';
 
@@ -81,6 +85,9 @@ class FileStorage {
 
       if (value != null) {
         final decoded = base64Decode(value);
+        if (WebUtils.supportsGzip) {
+          return WebUtils.gunzip(decoded);
+        }
         final unzipped = GZipDecoder().decodeBytes(decoded);
         return utf8.decode(unzipped);
       }
@@ -89,6 +96,40 @@ class FileStorage {
       final contents = await file.readAsString();
 
       return contents;
+    }
+  }
+
+  /// Saves text which is too large to build in one go. [isCancelled] is checked
+  /// right before anything is written.
+  Future<void> saveChunks(
+    Stream<String> chunks, {
+    bool Function()? isCancelled,
+  }) async {
+    if (!kIsWeb || !WebUtils.supportsGzip) {
+      final data = await chunks.join();
+      if (!(isCancelled?.call() ?? false)) {
+        await save(data);
+      }
+
+      return;
+    }
+
+    final zipped = base64Encode(await WebUtils.gzip(chunks));
+    final prefs = await SharedPreferences.getInstance();
+    if (isCancelled?.call() ?? false) {
+      return;
+    }
+
+    // An uncompressed copy takes priority when loading, and removing it first
+    // also makes room for the new data
+    await prefs.remove(tag);
+    try {
+      await prefs.setString(tag + GZIP_TAG, zipped);
+    } catch (e) {
+      await prefs.remove(tag + GZIP_TAG);
+      if (!'$e'.contains('QuotaExceededError')) {
+        rethrow;
+      }
     }
   }
 

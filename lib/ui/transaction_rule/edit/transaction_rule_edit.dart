@@ -20,7 +20,7 @@ import 'package:invoiceninja_flutter/ui/transaction_rule/edit/transaction_rule_e
 import 'package:invoiceninja_flutter/utils/localization.dart';
 import 'package:invoiceninja_flutter/utils/completers.dart';
 import 'package:invoiceninja_flutter/ui/app/scrollable_listview.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:invoiceninja_flutter/utils/mdi_icons.dart';
 
 class TransactionRuleEdit extends StatefulWidget {
   const TransactionRuleEdit({

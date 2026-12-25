@@ -22,7 +22,7 @@ import 'package:invoiceninja_flutter/ui/app/forms/app_dropdown_button.dart';
 import 'package:invoiceninja_flutter/ui/app/live_text.dart';
 import 'package:invoiceninja_flutter/ui/app/review_app.dart';
 import 'package:invoiceninja_flutter/utils/completers.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:invoiceninja_flutter/utils/mdi_icons.dart';
 
 // Project imports:
 import 'package:invoiceninja_flutter/constants.dart';

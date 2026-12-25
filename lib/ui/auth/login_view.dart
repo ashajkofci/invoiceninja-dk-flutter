@@ -9,7 +9,7 @@ import 'package:invoiceninja_flutter/ui/app/app_title_bar.dart';
 import 'package:invoiceninja_flutter/ui/app/sms_verification.dart';
 
 // Package imports:
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:invoiceninja_flutter/utils/mdi_icons.dart';
 import 'package:rounded_loading_button/rounded_loading_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';

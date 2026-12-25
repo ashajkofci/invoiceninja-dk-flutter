@@ -486,18 +486,16 @@ List<ChartDataGroup> chartPayments(
       double completedAmount = payment.completedAmount;
       double refunded = payment.refunded;
 
-      var invoice = InvoiceEntity();
-      if (payment.invoicePaymentables.isNotEmpty) {
-        final paymentable = payment.invoicePaymentables.first;
-        invoice = invoiceMap[paymentable.invoiceId] ?? InvoiceEntity();
-      }
+      final invoice = payment.invoicePaymentables.isEmpty
+          ? null
+          : invoiceMap[payment.invoicePaymentables.first.invoiceId];
 
       // Handle "All"
       if (settings.currencyId == kCurrencyAll &&
           client.currencyId != company.currencyId) {
         final exchangeRate = payment.hasExchangeRate
             ? payment.exchangeRate
-            : invoice.hasExchangeRate
+            : invoice != null && invoice.hasExchangeRate
                 ? invoice.exchangeRate
                 : getExchangeRate(currencyMap,
                     fromCurrencyId: client.currencyId,

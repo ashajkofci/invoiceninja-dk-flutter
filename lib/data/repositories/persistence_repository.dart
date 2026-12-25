@@ -6,6 +6,7 @@ import 'dart:io';
 // Project imports:
 import 'package:invoiceninja_flutter/data/file_storage.dart';
 import 'package:invoiceninja_flutter/data/models/serializers.dart';
+import 'package:invoiceninja_flutter/data/repositories/company_state_encoder.dart';
 import 'package:invoiceninja_flutter/redux/auth/auth_state.dart';
 import 'package:invoiceninja_flutter/redux/company/company_state.dart';
 import 'package:invoiceninja_flutter/redux/static/static_state.dart';
@@ -42,10 +43,15 @@ class PersistenceRepository {
   }
    */
 
-  Future<File?> saveCompanyState(UserCompanyState state) async {
-    final data = serializers.serializeWith(UserCompanyState.serializer, state);
-
-    return await fileStorage.save(json.encode(data));
+  /// [isCancelled] is checked right before anything is written.
+  Future<void> saveCompanyState(
+    UserCompanyState state, {
+    bool Function()? isCancelled,
+  }) {
+    return fileStorage.saveChunks(
+      encodeCompanyState(state),
+      isCancelled: isCancelled,
+    );
   }
 
   Future<UserCompanyState?> loadCompanyState(int index) async {

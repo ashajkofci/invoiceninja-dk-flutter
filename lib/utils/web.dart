@@ -1,7 +1,9 @@
 // Dart imports:
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 // Flutter imports:
 import 'dart:ui_web' as ui_web;
@@ -81,6 +83,55 @@ class WebUtils {
 
   static void reloadBrowser() {
     web.window.location.reload();
+  }
+
+  /// Lets the browser handle input and draw before continuing. A timer would
+  /// add at least 4ms each time, and a second or more in a background tab.
+  static Future<void> nextTask() {
+    final completer = Completer<void>();
+    final channel = web.MessageChannel();
+    channel.port1.onmessage = ((web.MessageEvent _) {
+      channel.port1.close();
+      completer.complete();
+    }).toJS;
+    channel.port2.postMessage(null);
+
+    return completer.future;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Compression
+  // ---------------------------------------------------------------------------
+
+  /// Whether the browser can compress natively, which is much faster than
+  /// doing it in Dart. It's missing in Safari before 16.4.
+  static final bool supportsGzip = globalContext.has('CompressionStream') &&
+      globalContext.has('DecompressionStream');
+
+  static Future<Uint8List> gzip(Stream<String> chunks) async {
+    final stream = web.CompressionStream('gzip');
+    // The output has to be read while writing or the stream stalls
+    final output = web.Response(stream.readable).arrayBuffer().toDart..ignore();
+    final writer = stream.writable.getWriter();
+    final encoder = web.TextEncoder();
+
+    await for (final chunk in chunks) {
+      await writer.write(encoder.encode(chunk)).toDart;
+    }
+    await writer.close().toDart;
+
+    return (await output).toDart.asUint8List();
+  }
+
+  static Future<String> gunzip(Uint8List data) async {
+    final stream = web.DecompressionStream('gzip');
+    final output = web.Response(stream.readable).text().toDart..ignore();
+    final writer = stream.writable.getWriter();
+
+    writer.write(data.toJS).toDart.ignore();
+    writer.close().toDart.ignore();
+
+    return (await output).toDart;
   }
 
   // ---------------------------------------------------------------------------
