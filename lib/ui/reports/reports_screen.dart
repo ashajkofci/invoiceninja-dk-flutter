@@ -9,7 +9,6 @@ import 'package:flutter_redux/flutter_redux.dart';
 // Project imports:
 import 'package:invoiceninja_flutter/.env.dart';
 import 'package:invoiceninja_flutter/constants.dart';
-import 'package:invoiceninja_flutter/data/web_client.dart';
 import 'package:invoiceninja_flutter/data/models/dashboard_model.dart';
 import 'package:invoiceninja_flutter/data/models/models.dart';
 import 'package:invoiceninja_flutter/main_app.dart';
@@ -37,6 +36,7 @@ import 'package:invoiceninja_flutter/ui/app/scrollable_listview.dart';
 import 'package:invoiceninja_flutter/ui/app/tables/app_paginated_data_table.dart';
 import 'package:invoiceninja_flutter/ui/reports/report_charts.dart';
 import 'package:invoiceninja_flutter/ui/reports/reports_screen_vm.dart';
+import 'package:invoiceninja_flutter/ui/reports/yearly_report.dart';
 import 'package:invoiceninja_flutter/utils/colors.dart';
 import 'package:invoiceninja_flutter/utils/dates.dart';
 import 'package:invoiceninja_flutter/utils/dialogs.dart';
@@ -44,6 +44,9 @@ import 'package:invoiceninja_flutter/utils/formatting.dart';
 import 'package:invoiceninja_flutter/utils/localization.dart';
 import 'package:invoiceninja_flutter/utils/platforms.dart';
 import 'package:invoiceninja_flutter/utils/strings.dart';
+
+export 'package:invoiceninja_flutter/ui/reports/yearly_report.dart'
+    show YearlyReportView;
 
 class ReportsScreen extends StatelessWidget {
   const ReportsScreen({
@@ -471,7 +474,8 @@ class ReportsScreen extends StatelessWidget {
                     '${viewModel.state.company.id}_${viewModel.state.isSaving}_${reportsState.report}_${reportsState.group}'),
                 children: <Widget>[
                   isYearlyReport
-                      ? FormCard(children: reportChildren)
+                      ? YearlyReportView(
+                          state: state, reportSelector: reportChildren.single)
                       : isMobile(context)
                           ? FormCard(
                               children: [
@@ -558,311 +562,15 @@ class ReportsScreen extends StatelessWidget {
                         ],
                       ),
                     ),
-                  isYearlyReport
-                      ? YearlyReportView(state: state)
-                      : ReportDataTable(
-                          key: ValueKey(
-                              '${viewModel.state.isSaving}_${reportsState.group}_${reportsState.selectedGroup}'),
-                          viewModel: viewModel,
-                        )
+                  if (!isYearlyReport)
+                    ReportDataTable(
+                      key: ValueKey(
+                          '${viewModel.state.isSaving}_${reportsState.group}_${reportsState.selectedGroup}'),
+                      viewModel: viewModel,
+                    )
                 ],
               ),
       ),
-    );
-  }
-}
-
-class YearlyReportView extends StatefulWidget {
-  const YearlyReportView({Key? key, required this.state}) : super(key: key);
-
-  final AppState state;
-
-  @override
-  State<YearlyReportView> createState() => _YearlyReportViewState();
-}
-
-class _YearlyReportViewState extends State<YearlyReportView> {
-  late final TextEditingController _yearController;
-  late int _year;
-  late Future<Map<String, dynamic>> _future;
-  bool _convertToMainCurrency = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _year = DateTime.now().year;
-    _yearController = TextEditingController(text: '$_year');
-    _future = _loadReport();
-  }
-
-  @override
-  void dispose() {
-    _yearController.dispose();
-    super.dispose();
-  }
-
-  Future<Map<String, dynamic>> _loadReport() async {
-    final response = await const WebClient().get(
-      '${widget.state.credentials.url}/reports/yearly?year=$_year&convert_to_main_currency=${_convertToMainCurrency ? 1 : 0}',
-      widget.state.credentials.token,
-    );
-    final payload = response is Map && response['data'] is Map
-        ? response['data']
-        : response;
-    if (payload is! Map) {
-      throw FormatException('Invalid yearly report response');
-    }
-    return Map<String, dynamic>.from(payload);
-  }
-
-  void _submitYear(String value) {
-    final year = int.tryParse(value);
-    if (year == null || year < 1900 || year > 9999 || year == _year) {
-      return;
-    }
-
-    setState(() {
-      _year = year;
-      _future = _loadReport();
-    });
-  }
-
-  double _number(dynamic value) =>
-      value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
-
-  String _money(BuildContext context, dynamic value, String currencyId) =>
-      formatNumber(
-        _number(value),
-        context,
-        currencyId: currencyId,
-        showCurrencyCode: true,
-      ) ??
-      '';
-
-  Map<String, dynamic> _invoiceStatusAmounts(Map<String, dynamic> payment) {
-    final statuses = payment['invoice_statuses'];
-    if (statuses is! Map) {
-      return {};
-    }
-
-    return statuses.map((key, value) => MapEntry('$key', value));
-  }
-
-  String _invoiceStatusLabel(AppLocalization localization, String statusId) {
-    if (statusId == '0') {
-      return localization.unapplied;
-    }
-
-    final status = kInvoiceStatuses[statusId];
-    return status == null ? statusId : localization.lookup(status);
-  }
-
-  String _shortCategoryName(String name) {
-    final characters = name.runes.toList();
-    return characters.length <= 15
-        ? name
-        : '${String.fromCharCodes(characters.take(15))}...';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final localization = AppLocalization.of(context)!;
-    final months = [
-      localization.january,
-      localization.february,
-      localization.march,
-      localization.april,
-      localization.may,
-      localization.june,
-      localization.july,
-      localization.august,
-      localization.september,
-      localization.october,
-      localization.november,
-      localization.december,
-    ];
-
-    return Column(
-      children: [
-        FormCard(
-          children: [
-            DecoratedFormField(
-              label: localization.year,
-              controller: _yearController,
-              keyboardType: TextInputType.number,
-              onChanged: _submitYear,
-              onFieldSubmitted: _submitYear,
-              validator: (value) => int.tryParse(value) == null ||
-                      int.parse(value) < 1900 ||
-                      int.parse(value) > 9999
-                  ? 'Enter a year between 1900 and 9999'
-                  : null,
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(localization.convertToMainCurrency),
-              value: _convertToMainCurrency,
-              onChanged: (value) {
-                setState(() {
-                  _convertToMainCurrency = value;
-                  _future = _loadReport();
-                });
-              },
-            ),
-          ],
-        ),
-        FutureBuilder<Map<String, dynamic>>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return FormCard(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return FormCard(child: Text(localization.error));
-            }
-
-            final currencies = ((snapshot.data?['currencies'] as List?) ?? [])
-                .map((currency) => Map<String, dynamic>.from(currency as Map))
-                .toList();
-            if (currencies.isEmpty) {
-              return FormCard(child: Text(localization.empty));
-            }
-
-            return Column(
-              children: currencies.map((currency) {
-                final currencyId = '${currency['currency_id']}';
-                final payments = (currency['payments'] as List? ?? [])
-                    .map((payment) => Map<String, dynamic>.from(payment as Map))
-                    .toList();
-                final expenses = (currency['expenses'] as List? ?? [])
-                    .map((expense) => Map<String, dynamic>.from(expense as Map))
-                    .toList();
-                final invoiceStatusIds = payments
-                    .expand((payment) => _invoiceStatusAmounts(payment).keys)
-                    .toSet()
-                    .toList()
-                  ..sort((left, right) {
-                    if (left == '0') {
-                      return 1;
-                    }
-                    if (right == '0') {
-                      return -1;
-                    }
-                    return (int.tryParse(left) ?? 0)
-                        .compareTo(int.tryParse(right) ?? 0);
-                  });
-
-                return FormCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${currency['currency_name']} (${currency['currency_code']})',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(localization.payments),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: DataTable(
-                          columns: [
-                            DataColumn(label: Text(localization.month)),
-                            ...invoiceStatusIds.map((statusId) => DataColumn(
-                                  label: Text(_invoiceStatusLabel(
-                                      localization, statusId)),
-                                )),
-                            DataColumn(label: Text(localization.total)),
-                          ],
-                          rows: payments.map((payment) {
-                            final month =
-                                (_number(payment['month']).toInt() - 1)
-                                    .clamp(0, 11);
-                            final statusAmounts =
-                                _invoiceStatusAmounts(payment);
-                            return DataRow(cells: [
-                              DataCell(Text(months[month])),
-                              ...invoiceStatusIds.map((statusId) => DataCell(
-                                    Text(_money(context,
-                                        statusAmounts[statusId], currencyId)),
-                                  )),
-                              DataCell(Text(_money(
-                                  context, payment['total'], currencyId))),
-                            ]);
-                          }).toList(),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(localization.expenses),
-                      if (expenses.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Text(localization.empty),
-                        )
-                      else
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: DataTable(
-                            columns: [
-                              DataColumn(label: Text(localization.month)),
-                              ...expenses.map((expense) {
-                                final category = '${expense['category']}';
-                                return DataColumn(
-                                  label: Tooltip(
-                                    message: category,
-                                    child: Text(_shortCategoryName(category)),
-                                  ),
-                                );
-                              }),
-                              DataColumn(label: Text(localization.total)),
-                            ],
-                            rows: [
-                              ...List.generate(12, (month) {
-                                final values = expenses.map((expense) {
-                                  final expenseMonths =
-                                      expense['months'] as List? ?? [];
-                                  return month < expenseMonths.length
-                                      ? expenseMonths[month]
-                                      : 0;
-                                }).toList();
-                                return DataRow(cells: [
-                                  DataCell(Text(months[month])),
-                                  ...values.map((value) => DataCell(Text(
-                                      _money(context, value, currencyId)))),
-                                  DataCell(Text(_money(
-                                    context,
-                                    values.fold<double>(
-                                        0,
-                                        (total, value) =>
-                                            total + _number(value)),
-                                    currencyId,
-                                  ))),
-                                ]);
-                              }),
-                              DataRow(cells: [
-                                DataCell(Text(localization.total)),
-                                ...expenses.map((expense) => DataCell(Text(
-                                    _money(context, expense['total'],
-                                        currencyId)))),
-                                DataCell(Text(_money(
-                                  context,
-                                  expenses.fold<double>(
-                                      0,
-                                      (total, expense) =>
-                                          total + _number(expense['total'])),
-                                  currencyId,
-                                ))),
-                              ]),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            );
-          },
-        ),
-      ],
     );
   }
 }
