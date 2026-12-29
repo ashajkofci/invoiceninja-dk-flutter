@@ -867,6 +867,15 @@ class InvoiceEditDesktopState extends State<InvoiceEditDesktop>
                             keyboardType: TextInputType.text,
                             onSavePressed: _onSavePressed,
                           ),
+                          if (invoice.isOld &&
+                              (invoice.isInvoice || invoice.isQuote))
+                            PaynettEventField(
+                              key: ValueKey(
+                                  '${state.company.id}-${invoice.entityType}-${invoice.id}'),
+                              credentials: state.credentials,
+                              documentId: invoice.id,
+                              isQuote: invoice.isQuote,
+                            ),
                           if (!invoice.isPurchaseOrder)
                             DecoratedFormField(
                               label: localization.poNumber,
@@ -955,17 +964,6 @@ class InvoiceEditDesktopState extends State<InvoiceEditDesktop>
                     ),
                   ],
                 ),
-                if (invoice.isOld && (invoice.isInvoice || invoice.isQuote))
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: PaynettEventField(
-                      key: ValueKey(
-                          '${state.company.id}-${invoice.entityType}-${invoice.id}'),
-                      credentials: state.credentials,
-                      documentId: invoice.id,
-                      isQuote: invoice.isQuote,
-                    ),
-                  ),
                 if (showTasksTable)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 18),

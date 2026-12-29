@@ -21,6 +21,24 @@ String _eventLabel(Map<String, dynamic> event) {
   return date == null ? '${event['name']}' : "${event['name']} · $date";
 }
 
+String? _linkLabel(dynamic data) {
+  if (data?['configured'] != true) {
+    return null;
+  }
+  final linked = _eventList(data['linked']);
+  return linked.isEmpty
+      ? 'No event linked'
+      : linked.map(_eventLabel).join('\n');
+}
+
+String _settingsUrl(Credentials credentials) =>
+    '${credentials.url}/paynett_events/settings';
+
+Future<bool> isPaynettEventsConfigured(Credentials credentials) async {
+  final data = await _client.get(_settingsUrl(credentials), credentials.token);
+  return data['configured'] == true;
+}
+
 class PaynettEventField extends StatefulWidget {
   const PaynettEventField({
     super.key,
@@ -28,6 +46,7 @@ class PaynettEventField extends StatefulWidget {
     required this.documentId,
     required this.isQuote,
     this.allowEdit = true,
+    this.summaryBuilder,
     this.webClient = _client,
   });
 
@@ -35,6 +54,7 @@ class PaynettEventField extends StatefulWidget {
   final String documentId;
   final bool isQuote;
   final bool allowEdit;
+  final Widget Function(String label, String? value)? summaryBuilder;
   final WebClient webClient;
 
   @override
@@ -108,6 +128,12 @@ class _PaynettEventFieldState extends State<PaynettEventField> {
     return FutureBuilder<dynamic>(
       future: _data,
       builder: (context, snapshot) {
+        final data = snapshot.data;
+        final value = _linkLabel(data);
+        final summaryBuilder = widget.summaryBuilder;
+        if (summaryBuilder != null) {
+          return summaryBuilder(_label, value);
+        }
         if (snapshot.hasError) {
           return ListTile(
             contentPadding: EdgeInsets.zero,
@@ -121,19 +147,9 @@ class _PaynettEventFieldState extends State<PaynettEventField> {
           );
         }
 
-        final data = snapshot.data;
-        if (data == null) {
-          return const ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(_label),
-            subtitle: Text('Loading event links…'),
-          );
-        }
-        if (data['configured'] != true) {
+        if (value == null) {
           return const SizedBox.shrink();
         }
-
-        final linked = _eventList(data['linked']);
         final canEdit = widget.allowEdit &&
             snapshot.connectionState == ConnectionState.done &&
             data['can_edit'] == true;
@@ -141,11 +157,7 @@ class _PaynettEventFieldState extends State<PaynettEventField> {
         return ListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text(_label),
-          subtitle: Text(
-            linked.isEmpty
-                ? 'No event linked'
-                : linked.map(_eventLabel).join('\n'),
-          ),
+          subtitle: Text(value),
           trailing: canEdit ? const Icon(Icons.event) : null,
           onTap: canEdit ? () => _choose(data as Map<String, dynamic>) : null,
         );
@@ -382,9 +394,16 @@ class _EventDialogState extends State<_EventDialog> {
 }
 
 class PaynettEventsSettings extends StatefulWidget {
-  const PaynettEventsSettings({super.key, required this.credentials});
+  const PaynettEventsSettings({
+    super.key,
+    required this.credentials,
+    required this.configured,
+    required this.onConfiguredChanged,
+  });
 
   final Credentials credentials;
+  final bool configured;
+  final ValueChanged<bool> onConfiguredChanged;
 
   @override
   State<PaynettEventsSettings> createState() => _PaynettEventsSettingsState();
@@ -392,16 +411,8 @@ class PaynettEventsSettings extends StatefulWidget {
 
 class _PaynettEventsSettingsState extends State<PaynettEventsSettings> {
   final _key = TextEditingController();
-  late final String _url = '${widget.credentials.url}/paynett_events/settings';
-  bool? _configured;
-  bool _busy = true;
+  bool _busy = false;
   String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _request();
-  }
 
   @override
   void dispose() {
@@ -409,24 +420,26 @@ class _PaynettEventsSettingsState extends State<PaynettEventsSettings> {
     super.dispose();
   }
 
-  Future<void> _request({bool update = false, String? key}) async {
+  Future<void> _save(String? key) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final token = widget.credentials.token;
-      final data = update
-          ? await _client.put(
-              _url,
-              token,
-              data: jsonEncode({'api_key': key}),
-              logData: false,
-            )
-          : await _client.get(_url, token);
-      if (!mounted) return;
+      final credentials = widget.credentials;
+      final data = await _client.put(
+        _settingsUrl(credentials),
+        credentials.token,
+        data: jsonEncode({'api_key': key}),
+        logData: false,
+      );
+      if (!mounted ||
+          credentials.url != widget.credentials.url ||
+          credentials.token != widget.credentials.token) {
+        return;
+      }
       _key.clear();
-      setState(() => _configured = data['configured'] == true);
+      widget.onConfiguredChanged(data['configured'] == true);
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
     } finally {
@@ -436,52 +449,44 @@ class _PaynettEventsSettingsState extends State<PaynettEventsSettings> {
 
   @override
   Widget build(BuildContext context) {
+    final configured = widget.configured;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (_busy) const LinearProgressIndicator(),
-        if (_configured != null)
-          Text(
-            _configured!
-                ? 'Paynett Events connected'
-                : 'Paynett Events disconnected',
-          ),
+        Text(configured ? 'Paynett Events connected' : 'Paynett Events setup'),
         if (_error != null)
           Text(
             _error!,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-        if (_configured == null && !_busy)
-          TextButton(onPressed: () => _request(), child: const Text('Retry')),
-        if (_configured != null) ...[
-          TextField(
-            controller: _key,
-            enabled: !_busy,
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              labelText: 'Paynett Events API key',
+        TextField(
+          controller: _key,
+          enabled: !_busy,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            labelText: 'Paynett Events API key',
+          ),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            FilledButton(
+              onPressed: _busy || _key.text.trim().isEmpty
+                  ? null
+                  : () => _save(_key.text.trim()),
+              child: Text(configured ? 'Replace key' : 'Connect'),
             ),
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              FilledButton(
-                onPressed: _busy || _key.text.trim().isEmpty
-                    ? null
-                    : () => _request(update: true, key: _key.text.trim()),
-                child: Text(_configured! ? 'Replace key' : 'Connect'),
+            if (configured)
+              TextButton(
+                onPressed: _busy ? null : () => _save(null),
+                child: const Text('Disconnect'),
               ),
-              if (_configured!)
-                TextButton(
-                  onPressed: _busy ? null : () => _request(update: true),
-                  child: const Text('Disconnect'),
-                ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ],
     );
   }

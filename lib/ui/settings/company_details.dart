@@ -48,12 +48,18 @@ class CompanyDetails extends StatefulWidget {
 }
 
 class _CompanyDetailsState extends State<CompanyDetails>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static final GlobalKey<FormState> _formKey =
       GlobalKey<FormState>(debugLabel: '_companyDetails');
 
   final FocusScopeNode _focusNode = FocusScopeNode();
+  static const _paynettTabIndex = 6;
+
   TabController? _controller;
+  bool? _paynettConfigured;
+  String? _paynettStatusError;
+  int _paynettStatusRequest = 0;
+  bool _restorePaynettTab = false;
   final _debouncer = Debouncer();
   int _exchangeRateYear =
       DateTime.now().year < 2025 ? 2025 : DateTime.now().year;
@@ -91,18 +97,95 @@ class _CompanyDetailsState extends State<CompanyDetails>
     super.initState();
 
     final state = widget.viewModel.state;
-    final settingsUIState = state.settingsUIState;
+    _resetPaynettSettings(state.settingsUIState.tabIndex);
+  }
 
-    _controller = TabController(
-        vsync: this,
-        length: state.settingsUIState.isFiltered ? 4 : 7,
-        initialIndex: settingsUIState.tabIndex);
+  @override
+  void didUpdateWidget(CompanyDetails oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.viewModel.state;
+    final after = widget.viewModel.state;
+    if (before.company.id != after.company.id ||
+        before.credentials.url != after.credentials.url ||
+        before.credentials.token != after.credentials.token ||
+        before.settingsUIState.isFiltered != after.settingsUIState.isFiltered ||
+        before.userCompany.isAdmin != after.userCompany.isAdmin) {
+      _resetPaynettSettings(after.settingsUIState.tabIndex);
+    }
+  }
+
+  bool get _canManagePaynett {
+    final state = widget.viewModel.state;
+    return state.userCompany.isAdmin && !state.settingsUIState.isFiltered;
+  }
+
+  bool get _showPaynettTab => _canManagePaynett && _paynettConfigured == true;
+
+  void _resetPaynettSettings(int initialTab) {
+    ++_paynettStatusRequest;
+    _paynettConfigured = null;
+    _paynettStatusError = null;
+    _restorePaynettTab = initialTab == _paynettTabIndex;
+    _replaceTabController(initialTab);
+    if (_canManagePaynett) {
+      _loadPaynettStatus();
+    }
+  }
+
+  void _replaceTabController(int index) {
+    final length = widget.viewModel.state.settingsUIState.isFiltered
+        ? 4
+        : _paynettTabIndex + (_showPaynettTab ? 1 : 0);
+    if (index >= length) {
+      index = 0;
+    }
+    if (_controller?.length == length && _controller?.index == index) {
+      return;
+    }
+    _controller?.removeListener(_onTabChanged);
+    _controller?.dispose();
+    _controller = TabController(vsync: this, length: length, initialIndex: index);
     _controller!.addListener(_onTabChanged);
   }
 
+  Future<void> _loadPaynettStatus() async {
+    final request = ++_paynettStatusRequest;
+    try {
+      final configured =
+          await isPaynettEventsConfigured(widget.viewModel.state.credentials);
+      if (mounted && request == _paynettStatusRequest) {
+        _setPaynettConfigured(configured);
+      }
+    } catch (error) {
+      if (mounted && request == _paynettStatusRequest) {
+        setState(() => _paynettStatusError = '$error');
+      }
+    }
+  }
+
+  void _setPaynettConfigured(bool configured, {bool openTab = false}) {
+    final previousIndex = _controller!.index;
+    final targetIndex = configured && (_restorePaynettTab || openTab)
+        ? _paynettTabIndex
+        : previousIndex;
+    setState(() {
+      _paynettConfigured = configured;
+      _paynettStatusError = null;
+      _restorePaynettTab = false;
+      _replaceTabController(targetIndex);
+    });
+    if (_controller!.index != previousIndex) {
+      _onTabChanged();
+    }
+  }
+
   void _onTabChanged() {
+    _restorePaynettTab = false;
     final store = StoreProvider.of<AppState>(context);
-    store.dispatch(UpdateSettingsTab(tabIndex: _controller!.index));
+    final index = _controller!.index;
+    if (store.state.settingsUIState.tabIndex != index) {
+      store.dispatch(UpdateSettingsTab(tabIndex: index));
+    }
   }
 
   @override
@@ -284,6 +367,14 @@ class _CompanyDetailsState extends State<CompanyDetails>
       return BlankScreen();
     }
 
+    final paynettSettings = PaynettEventsSettings(
+      key: ValueKey(state.company.id),
+      credentials: state.credentials,
+      configured: _paynettConfigured == true,
+      onConfiguredChanged: (configured) =>
+          _setPaynettConfigured(configured, openTab: true),
+    );
+
     return EditScaffold(
       title: localization!.companyDetails,
       onSavePressed: (context) {
@@ -316,7 +407,7 @@ class _CompanyDetailsState extends State<CompanyDetails>
             ),
           if (!state.settingsUIState.isFiltered)
             const Tab(text: 'Exchange rates'),
-          if (!state.settingsUIState.isFiltered)
+          if (_showPaynettTab)
             const Tab(text: 'Paynett Events'),
         ],
       ),
@@ -434,7 +525,9 @@ class _CompanyDetailsState extends State<CompanyDetails>
                 ),
               if (!state.settingsUIState.isFiltered)
                 FormCard(
-                  isLast: true,
+                  isLast: !_canManagePaynett ||
+                      (_paynettConfigured != false &&
+                          _paynettStatusError == null),
                   children: <Widget>[
                     AppDropdownButton(
                       value: company.sizeId,
@@ -462,6 +555,22 @@ class _CompanyDetailsState extends State<CompanyDetails>
                         company
                             .rebuild((b) => b..industryId = industry?.id ?? ''),
                       ),
+                    ),
+                  ],
+                ),
+              if (_canManagePaynett && _paynettConfigured == false)
+                FormCard(isLast: true, child: paynettSettings),
+              if (_canManagePaynett && _paynettStatusError != null)
+                FormCard(
+                  isLast: true,
+                  children: [
+                    Text(_paynettStatusError!),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _paynettStatusError = null);
+                        _loadPaynettStatus();
+                      },
+                      child: const Text('Retry Paynett Events status'),
                     ),
                   ],
                 ),
@@ -794,14 +903,9 @@ class _CompanyDetailsState extends State<CompanyDetails>
                 }),
               ]),
             ]),
-          if (!state.settingsUIState.isFiltered)
+          if (_showPaynettTab)
             ScrollableListView(children: [
-              FormCard(children: [
-                PaynettEventsSettings(
-                  key: ValueKey(state.company.id),
-                  credentials: state.credentials,
-                ),
-              ]),
+              FormCard(isLast: true, child: paynettSettings),
             ]),
         ],
       ),

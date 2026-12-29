@@ -398,20 +398,23 @@ class InvoiceOverview extends StatelessWidget {
       ]);
     }
 
-    widgets.addAll([
-      FieldGrid(fields),
-      if (invoice.isOld && (invoice.isInvoice || invoice.isQuote))
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: PaynettEventField(
+
+    widgets.add(invoice.isOld && (invoice.isInvoice || invoice.isQuote)
+        ? PaynettEventField(
             key: ValueKey('${company.id}-${invoice.entityType}-${invoice.id}'),
             credentials: state.credentials,
             documentId: invoice.id,
             isQuote: invoice.isQuote,
             allowEdit: false,
-          ),
-        ),
-    ]);
+            summaryBuilder: (label, value) => FieldGrid({
+              if (value != null) ...{
+                InvoiceFields.number: invoice.number,
+                label: value,
+              },
+              ...fields,
+            }),
+          )
+        : FieldGrid(fields));
 
     if (invoice.lineItems.isNotEmpty) {
       invoice.lineItems.forEach((invoiceItem) {

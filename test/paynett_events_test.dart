@@ -17,6 +17,7 @@ class _LinkClient extends WebClient {
   List<String> linked = ['old', 'other'];
   final requests = <String>[];
   final bodies = <Map<String, dynamic>>[];
+  bool configured = true;
   bool conflict = false;
   bool refreshFails = false;
 
@@ -28,7 +29,7 @@ class _LinkClient extends WebClient {
       throw 'Link refresh failed';
     }
     return {
-      'configured': true,
+      'configured': configured,
       'can_edit': true,
       'linked': linked.map(_event).toList(),
       'events': [_event('new')],
@@ -86,6 +87,37 @@ Future<void> _open(WidgetTester tester, Widget fields) async {
 Finder get _newEvent => find.widgetWithText(ListTile, 'Event new');
 
 void main() {
+  testWidgets('summary only includes the event when the company is connected',
+      (tester) async {
+    Future<void> render(_LinkClient client) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PaynettEventField(
+            credentials: _credentials,
+            documentId: 'document',
+            isQuote: false,
+            allowEdit: false,
+            webClient: client,
+            summaryBuilder: (label, value) => Column(children: [
+              const Text('Invoice INV-1'),
+              if (value != null) ...[Text(label), Text(value)],
+            ]),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    await render(_LinkClient()..configured = false);
+    expect(find.text('Invoice INV-1'), findsOneWidget);
+    expect(find.text('Paynett Events'), findsNothing);
+
+    await render(_LinkClient());
+    expect(find.text('Invoice INV-1'), findsOneWidget);
+    expect(find.text('Paynett Events'), findsOneWidget);
+    expect(find.text('Event old\nEvent other'), findsOneWidget);
+  });
+
   for (final isQuote in [false, true]) {
     testWidgets(
         '${isQuote ? 'quote' : 'invoice'} mutation refreshes retained overview only for matching document and credentials',

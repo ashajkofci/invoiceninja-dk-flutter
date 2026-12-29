@@ -289,6 +289,14 @@ class InvoiceEditDetailsState extends State<InvoiceEditDetails> {
                             .pleaseEnterAnInvoiceNumber
                         : null,
                   ),
+            if (invoice.isOld && (invoice.isInvoice || invoice.isQuote))
+              PaynettEventField(
+                key: ValueKey(
+                    '${state.company.id}-${invoice.entityType}-${invoice.id}'),
+                credentials: state.credentials,
+                documentId: invoice.id,
+                isQuote: invoice.isQuote,
+              ),
             UserPicker(
               userId: invoice.assignedUserId,
               onChanged: (userId) => viewModel.onChanged!(
@@ -567,14 +575,6 @@ class InvoiceEditDetailsState extends State<InvoiceEditDetails> {
               onSelected: (value) => viewModel
                   .onChanged!(invoice.rebuild((b) => b..designId = value!.id)),
             ),
-            if (invoice.isOld && (invoice.isInvoice || invoice.isQuote))
-              PaynettEventField(
-                key: ValueKey(
-                    '${state.company.id}-${invoice.entityType}-${invoice.id}'),
-                credentials: state.credentials,
-                documentId: invoice.id,
-                isQuote: invoice.isQuote,
-              ),
             if (company.isModuleEnabled(EntityType.project))
               ProjectPicker(
                 clientId: invoice.clientId,
