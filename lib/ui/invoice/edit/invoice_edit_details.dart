@@ -10,6 +10,7 @@ import 'package:invoiceninja_flutter/redux/client/client_selectors.dart';
 import 'package:invoiceninja_flutter/redux/invoice/invoice_selectors.dart';
 import 'package:invoiceninja_flutter/redux/vendor/vendor_actions.dart';
 import 'package:invoiceninja_flutter/redux/vendor/vendor_selectors.dart';
+import 'package:invoiceninja_flutter/ui/app/paynett_events.dart';
 import 'package:invoiceninja_flutter/ui/app/autobill_dropdown_menu_item.dart';
 import 'package:invoiceninja_flutter/ui/app/buttons/elevated_button.dart';
 import 'package:invoiceninja_flutter/ui/app/entity_dropdown.dart';
@@ -566,6 +567,14 @@ class InvoiceEditDetailsState extends State<InvoiceEditDetails> {
               onSelected: (value) => viewModel
                   .onChanged!(invoice.rebuild((b) => b..designId = value!.id)),
             ),
+            if (invoice.isOld && (invoice.isInvoice || invoice.isQuote))
+              PaynettEventField(
+                key: ValueKey(
+                    '${state.company.id}-${invoice.entityType}-${invoice.id}'),
+                credentials: state.credentials,
+                documentId: invoice.id,
+                isQuote: invoice.isQuote,
+              ),
             if (company.isModuleEnabled(EntityType.project))
               ProjectPicker(
                 clientId: invoice.clientId,

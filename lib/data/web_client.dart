@@ -132,6 +132,7 @@ class WebClient {
     String? token, {
     dynamic data,
     MultipartFile? multipartFile,
+    bool logData = true,
     String? password,
     String? idToken,
   }) async {
@@ -142,7 +143,7 @@ class WebClient {
     }
 
     print('PUT: $url');
-    if (!kReleaseMode && Config.DEBUG_REQUESTS) {
+    if (logData && !kReleaseMode && Config.DEBUG_REQUESTS) {
       printWrapped('Data: $data');
     }
     http.Response response;

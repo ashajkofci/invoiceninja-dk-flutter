@@ -15,6 +15,7 @@ import 'package:invoiceninja_flutter/data/models/entities.dart';
 import 'package:invoiceninja_flutter/main_app.dart';
 import 'package:invoiceninja_flutter/redux/settings/settings_actions.dart';
 import 'package:invoiceninja_flutter/redux/static/static_selectors.dart';
+import 'package:invoiceninja_flutter/ui/app/paynett_events.dart';
 import 'package:invoiceninja_flutter/ui/app/blank_screen.dart';
 import 'package:invoiceninja_flutter/ui/app/buttons/elevated_button.dart';
 import 'package:invoiceninja_flutter/ui/app/document_grid.dart';
@@ -94,7 +95,7 @@ class _CompanyDetailsState extends State<CompanyDetails>
 
     _controller = TabController(
         vsync: this,
-        length: state.settingsUIState.isFiltered ? 4 : 6,
+        length: state.settingsUIState.isFiltered ? 4 : 7,
         initialIndex: settingsUIState.tabIndex);
     _controller!.addListener(_onTabChanged);
   }
@@ -315,6 +316,8 @@ class _CompanyDetailsState extends State<CompanyDetails>
             ),
           if (!state.settingsUIState.isFiltered)
             const Tab(text: 'Exchange rates'),
+          if (!state.settingsUIState.isFiltered)
+            const Tab(text: 'Paynett Events'),
         ],
       ),
       body: AppTabForm(
@@ -789,6 +792,15 @@ class _CompanyDetailsState extends State<CompanyDetails>
                     },
                   );
                 }),
+              ]),
+            ]),
+          if (!state.settingsUIState.isFiltered)
+            ScrollableListView(children: [
+              FormCard(children: [
+                PaynettEventsSettings(
+                  key: ValueKey(state.company.id),
+                  credentials: state.credentials,
+                ),
               ]),
             ]),
         ],

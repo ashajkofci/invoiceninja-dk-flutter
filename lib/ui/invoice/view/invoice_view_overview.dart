@@ -17,6 +17,7 @@ import 'package:invoiceninja_flutter/ui/app/entity_header.dart';
 import 'package:invoiceninja_flutter/ui/app/icon_message.dart';
 import 'package:invoiceninja_flutter/ui/app/invoice/invoice_item_view.dart';
 import 'package:invoiceninja_flutter/ui/app/lists/list_divider.dart';
+import 'package:invoiceninja_flutter/ui/app/paynett_events.dart';
 import 'package:invoiceninja_flutter/ui/app/portal_links.dart';
 import 'package:invoiceninja_flutter/ui/app/scrollable_listview.dart';
 import 'package:invoiceninja_flutter/ui/invoice/view/invoice_view_vm.dart';
@@ -399,6 +400,17 @@ class InvoiceOverview extends StatelessWidget {
 
     widgets.addAll([
       FieldGrid(fields),
+      if (invoice.isOld && (invoice.isInvoice || invoice.isQuote))
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: PaynettEventField(
+            key: ValueKey('${company.id}-${invoice.entityType}-${invoice.id}'),
+            credentials: state.credentials,
+            documentId: invoice.id,
+            isQuote: invoice.isQuote,
+            allowEdit: false,
+          ),
+        ),
     ]);
 
     if (invoice.lineItems.isNotEmpty) {

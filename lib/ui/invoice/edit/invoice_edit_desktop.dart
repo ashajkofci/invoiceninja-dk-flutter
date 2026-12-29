@@ -15,6 +15,7 @@ import 'package:invoiceninja_flutter/redux/app/app_actions.dart';
 import 'package:invoiceninja_flutter/redux/invoice/invoice_actions.dart';
 import 'package:invoiceninja_flutter/redux/vendor/vendor_actions.dart';
 import 'package:invoiceninja_flutter/redux/vendor/vendor_selectors.dart';
+import 'package:invoiceninja_flutter/ui/app/paynett_events.dart';
 import 'package:invoiceninja_flutter/ui/app/autobill_dropdown_menu_item.dart';
 import 'package:invoiceninja_flutter/ui/app/buttons/elevated_button.dart';
 import 'package:invoiceninja_flutter/ui/app/document_grid.dart';
@@ -954,6 +955,17 @@ class InvoiceEditDesktopState extends State<InvoiceEditDesktop>
                     ),
                   ],
                 ),
+                if (invoice.isOld && (invoice.isInvoice || invoice.isQuote))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: PaynettEventField(
+                      key: ValueKey(
+                          '${state.company.id}-${invoice.entityType}-${invoice.id}'),
+                      credentials: state.credentials,
+                      documentId: invoice.id,
+                      isQuote: invoice.isQuote,
+                    ),
+                  ),
                 if (showTasksTable)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 18),
