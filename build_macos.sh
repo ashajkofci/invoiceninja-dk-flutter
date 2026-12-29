@@ -24,14 +24,19 @@ echo "==> Generating built_value code (dart run build_runner build)"
 dart run build_runner build --delete-conflicting-outputs
 
 echo "==> Building universal macOS app (release, ad-hoc signed)"
+ENTITLEMENTS="$PWD/macos/Runner/Local.entitlements"
 FLUTTER_XCODE_CODE_SIGN_STYLE=Manual \
 FLUTTER_XCODE_CODE_SIGN_IDENTITY=- \
 FLUTTER_XCODE_DEVELOPMENT_TEAM= \
-FLUTTER_XCODE_CODE_SIGN_ENTITLEMENTS="$PWD/macos/Runner/Local.entitlements" \
+FLUTTER_XCODE_CODE_SIGN_ENTITLEMENTS="$ENTITLEMENTS" \
   flutter build macos --release
 
 APP="build/macos/Build/Products/Release/Invoice Ninja.app"
-codesign --force --deep --sign - "$APP"
+# Re-sign the app with the entitlement that file_picker checks before opening.
+codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP"
 codesign --verify --deep --strict "$APP"
+codesign -d --xml --entitlements - "$APP" |
+  plutil -extract 'com\.apple\.security\.files\.user-selected\.read-write' raw -expect bool -o - - |
+  grep -qx true
 echo "==> Built: $APP"
 lipo -info "$APP/Contents/MacOS/Invoice Ninja"
