@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,11 @@ import 'package:invoiceninja_flutter/redux/app/app_state.dart';
 
 const _label = 'Paynett Events';
 const _client = WebClient();
+
+// Link mutations are independent of invoice/quote saves. Retained fields for
+// this document must reload even when their route has not been rebuilt.
+final _linkChanges =
+    StreamController<({String url, String token})>.broadcast(sync: true);
 
 List<Map<String, dynamic>> _eventList(dynamic data) =>
     (data as List<dynamic>).cast<Map<String, dynamic>>();
@@ -22,23 +28,67 @@ class PaynettEventField extends StatefulWidget {
     required this.documentId,
     required this.isQuote,
     this.allowEdit = true,
+    this.webClient = _client,
   });
 
   final Credentials credentials;
   final String documentId;
   final bool isQuote;
   final bool allowEdit;
+  final WebClient webClient;
 
   @override
   State<PaynettEventField> createState() => _PaynettEventFieldState();
 }
 
 class _PaynettEventFieldState extends State<PaynettEventField> {
-  late final String _url =
+  String get _url =>
       '${widget.credentials.url}/paynett_events/${widget.isQuote ? 'quotes' : 'invoices'}/${widget.documentId}';
-  late Future<dynamic> _data = _load();
+  late Future<dynamic> _data;
+  late final StreamSubscription<({String url, String token})> _subscription;
 
-  Future<dynamic> _load() => _client.get(_url, widget.credentials.token);
+  @override
+  void initState() {
+    super.initState();
+    _data = _load();
+    _subscription = _linkChanges.stream.listen((change) {
+      if (change.url == _url && change.token == widget.credentials.token) {
+        _reload();
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(PaynettEventField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.credentials.url != widget.credentials.url ||
+        oldWidget.credentials.token != widget.credentials.token ||
+        oldWidget.documentId != widget.documentId ||
+        oldWidget.isQuote != widget.isQuote ||
+        oldWidget.webClient != widget.webClient) {
+      _data = _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
+  }
+
+  Future<dynamic> _load() {
+    final result = widget.webClient.get(_url, widget.credentials.token);
+    // An invalidation can finish before the next frame subscribes to this future.
+    result.ignore();
+    return result;
+  }
+
+  void _reload() {
+    final result = _load();
+    setState(() {
+      _data = result;
+    });
+  }
 
   Future<void> _choose(Map<String, dynamic> data) async {
     await showDialog<void>(
@@ -48,11 +98,9 @@ class _PaynettEventFieldState extends State<PaynettEventField> {
         url: _url,
         token: widget.credentials.token,
         data: data,
+        webClient: widget.webClient,
       ),
     );
-    if (mounted) {
-      setState(() => _data = _load());
-    }
   }
 
   @override
@@ -68,7 +116,7 @@ class _PaynettEventFieldState extends State<PaynettEventField> {
             trailing: IconButton(
               tooltip: 'Retry',
               icon: const Icon(Icons.refresh),
-              onPressed: () => setState(() => _data = _load()),
+              onPressed: _reload,
             ),
           );
         }
@@ -111,11 +159,13 @@ class _EventDialog extends StatefulWidget {
     required this.url,
     required this.token,
     required this.data,
+    required this.webClient,
   });
 
   final String url;
   final String token;
   final Map<String, dynamic> data;
+  final WebClient webClient;
 
   @override
   State<_EventDialog> createState() => _EventDialogState();
@@ -132,7 +182,11 @@ class _EventDialogState extends State<_EventDialog> {
   String _query = '';
   int _page = 1;
   bool _busy = false;
-  String? _error;
+  bool _linksCurrent = true;
+  String? _saveError;
+  String? _refreshError;
+
+  bool get _canMutate => !_busy && _canEdit && _linksCurrent;
 
   @override
   void dispose() {
@@ -140,19 +194,24 @@ class _EventDialogState extends State<_EventDialog> {
     super.dispose();
   }
 
-  Future<void> _load({required bool more, String? saveError}) async {
-    final query = more || saveError != null ? _query : _search.text.trim();
+  Future<void> _load({required bool more, bool reconcile = false}) async {
+    if (_busy) {
+      return;
+    }
+    final query = more || reconcile ? _query : _search.text.trim();
     final page = more ? _page + 1 : 1;
     setState(() {
       _busy = true;
-      _error = saveError;
+      _refreshError = null;
     });
     try {
       final url = Uri.parse(
         widget.url,
       ).replace(queryParameters: {'page': '$page', 'search': query});
-      final data = await _client.get(url.toString(), widget.token);
-      if (!mounted) return;
+      final data = await widget.webClient.get(url.toString(), widget.token);
+      if (!mounted) {
+        return;
+      }
       if (data['configured'] != true) {
         setState(() {
           _canEdit = false;
@@ -163,38 +222,73 @@ class _EventDialogState extends State<_EventDialog> {
         throw 'Connect Paynett Events in Company Details first.';
       }
 
+      final linked = _eventList(data['linked']);
+      final events = _eventList(data['events']);
       setState(() {
-        _linked = _eventList(data['linked']);
+        _linked = linked;
+        _linksCurrent = true;
         _canEdit = data['can_edit'] == true;
-        if (!more) _events.clear();
-        _events.addAll(_eventList(data['events']));
+        if (!more) {
+          _events.clear();
+        }
+        _events.addAll(events);
         _hasMore = data['has_more'] == true;
         _query = query;
         _page = page;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = saveError ?? '$error');
+      if (mounted) {
+        setState(() {
+          _linksCurrent = false;
+          _refreshError = '$error';
+        });
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
   Future<void> _save(String? eventId) async {
+    if (!_canMutate) {
+      return;
+    }
+    final expectedEventIds =
+        _linked.map((event) => event['id'] as String).toList();
     setState(() {
       _busy = true;
-      _error = null;
+      _saveError = null;
+      _refreshError = null;
     });
     try {
-      await _client.put(
+      await widget.webClient.put(
         widget.url,
         widget.token,
-        data: jsonEncode({'event_id': eventId}),
+        data: jsonEncode({
+          'event_id': eventId,
+          'expected_event_ids': expectedEventIds,
+        }),
       );
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        Navigator.pop(context);
+      }
     } catch (error) {
-      if (mounted) await _load(more: false, saveError: '$error');
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _linksCurrent = false;
+          _saveError = '$error';
+        });
+        await _load(more: false, reconcile: true);
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      // A failed response may also mean links changed remotely (including a
+      // conflict), so invalidate retained overviews after every save attempt.
+      _linkChanges.add((url: widget.url, token: widget.token));
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -229,10 +323,18 @@ class _EventDialogState extends State<_EventDialog> {
                 ),
               ),
               if (_busy) const LinearProgressIndicator(),
-              if (_error != null)
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+              for (final error in [_saveError, _refreshError])
+                if (error != null)
+                  Text(
+                    error,
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+              if (!_linksCurrent)
+                TextButton(
+                  onPressed:
+                      _busy ? null : () => _load(more: false, reconcile: true),
+                  child: const Text('Retry link refresh'),
                 ),
               Expanded(
                 child: ListView(
@@ -248,8 +350,7 @@ class _EventDialogState extends State<_EventDialog> {
                                 ? const Text(
                                     'Already linked to another document')
                                 : null,
-                        enabled:
-                            !_busy && _canEdit && event['available'] == true,
+                        enabled: _canMutate && event['available'] == true,
                         onTap: () => _save(event['id'] as String),
                       ),
                     if (_hasMore)
@@ -266,7 +367,7 @@ class _EventDialogState extends State<_EventDialog> {
         actions: [
           if (_canEdit && _linked.isNotEmpty)
             TextButton(
-              onPressed: _busy ? null : () => _save(null),
+              onPressed: _canMutate ? () => _save(null) : null,
               child: Text(
                   _linked.length == 1 ? 'Unlink event' : 'Unlink all events'),
             ),
